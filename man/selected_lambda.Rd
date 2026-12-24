@@ -10,13 +10,15 @@ selected_lambda(grid)
 \item{grid}{A \code{cf_trop_grid} from \code{\link[=trop_sensitivity]{trop_sensitivity()}}.}
 }
 \value{
-A named list with the selected \code{time}, \code{unit} and \code{nn} penalties. The
+A named list with the selected \code{time}, \code{unit} and \code{nn} penalties, and
+the nuclear-norm floor \code{nn_floor} the grid was computed with (see
+\code{\link[=trop_control]{trop_control()}}), so that the refit reproduces the grid's estimate. The
 full selected row (including the ATT and CV loss there) remains available in
 \code{attr(grid, "selected")}.
 }
 \description{
 Returns the cross-validation-selected penalties of a \code{\link[=trop_sensitivity]{trop_sensitivity()}}
-grid --- the grid cell minimising the CV loss --- as a \code{list(time=, unit=, nn=)}, the same shape \code{\link[=trop]{trop()}} accepts for its \code{lambda} argument. So the
+grid --- the grid cell minimising the CV loss --- as a \code{list(time=, unit=, nn=, nn_floor=)}, the shape \code{\link[=trop]{trop()}} accepts for its \code{lambda} argument. So the
 data-driven choice on a grid can be fed straight back into a fit, e.g.
 \code{trop(..., lambda = selected_lambda(g))}, without digging the values out of
 \code{attr(g, "selected")} by hand.

@@ -24,14 +24,16 @@
 #' @keywords internal
 #' @noRd
 .oos_weight_matrix <- function(Y, excl, pseudo_units, held_periods, lam,
-                               time_center = "midpoint", ptd = NULL) {
+                               time_center = "midpoint", ptd = NULL,
+                               no_overlap = "farthest") {
   # excl: N x T 0/1, 1 = cell excluded from fitting (real treated or held out).
   # Pooled convention (as in .trop_att(anchor = "pooled") and the official
   # Python/Stata packages): unit distances to the average pseudo-treated
   # trajectory, time distances to the centre of the held-out block, with the
   # own-group distance overrides of trop_control(pooled_treat_distance=).
   ptd <- .check_ptd(ptd)
-  du <- .unit_distance_to_avg(Y, excl, pseudo_units, held_periods, ptd$unit)
+  du <- .unit_distance_to_avg(Y, excl, pseudo_units, held_periods, ptd$unit,
+                              no_overlap)
   .trop_weight_matrix(du, .treated_block_center(held_periods, time_center),
                       ncol(Y), lam, self_cols = held_periods,
                       self_time = ptd$time)
@@ -172,7 +174,8 @@ panel_rmse <- function(data, outcome, treatment, unit, time,
           wmat <- if (meth == "TROP")
             .oos_weight_matrix(Y, excl, pseudo, held_periods, lam,
                                control$time_center %||% "midpoint",
-                               control$pooled_treat_distance) else
+                               control$pooled_treat_distance,
+                               control$no_overlap %||% "farthest") else
             matrix(1, N, Tt)
           Mhat <- .oos_predict_native(Y, fit_mask, wmat, lam$nn, control,
                                       lambda_add = lam$nn_floor %||% 0)

@@ -373,18 +373,13 @@ theory. For "is the effect distinguishable from zero" as a hypothesis, use
 
 ## Performance
 
-The native solver runs on base R by default, but two settings speed it up on
-larger panels (both via `trop_control()`):
+The solver behind TROP, DID and MC is compiled. What takes time is
+cross-validation, which solves the model once per held-out cell (or placebo
+draw) and penalty, and small `lambda_nn` values, which need more iterations. On
+larger panels, use these settings of `trop_control()`:
 
-* **`svd`** --- the soft-impute step uses a **truncated SVD by default**
-  (`svd = "truncated"`), computing only the leading singular triplets with
-  `RSpectra` when it is installed (and falling back to the full base-R `svd()`
-  otherwise). The TROP paper explicitly permits a truncated decomposition for the
-  low-rank step, and it matches the full SVD to numerical tolerance. Pass
-  `svd = "full"` to force the exact full decomposition; that is what the
-  numerical-agreement checks against the official Python package use (see
-  [TROP implementations compared](https://takuma1102.github.io/cfcompare/articles/implementation-comparison.html)), so the comparison is exact rather
-  than up to truncation tolerance.
+* **`n_cv_cells`**, **`n_placebo`**, **`cv_cycles`** --- how much work
+  cross-validation does.
 * **`workers`** --- the bootstrap and jackknife standard errors, the
   cross-validation cells, and the `panel_rmse()` placebo runs are run in parallel
   when `workers > 1` (using `future.apply` / `future`, if installed). Estimates
@@ -392,8 +387,28 @@ larger panels (both via `trop_control()`):
 
 ```{r perf, eval = FALSE}
 trop(df, "y", "w", "id", "t", se = "bootstrap",
-     control = trop_control(svd = "truncated", workers = 4))
+     control = trop_control(n_cv_cells = 60, workers = 4))
 ```
+
+## Following the paper, Python or Stata
+
+The TROP paper, the official Python package and the official Stata command
+differ in how weights are anchored, whether the outcome is standardized, how
+penalties are cross-validated and how the bootstrap resamples. `convention`
+sets all of that at once, which makes the sensitivity of a result to these
+choices easy to report:
+
+```{r convention, eval = FALSE}
+cv   <- c("paper", "python", "stata")
+fits <- lapply(stats::setNames(cv, cv), function(k)
+  trop(df, "y", "w", "id", "t", se = "none", convention = k,
+       control = trop_control(seed = 1)))
+do.call(bind_att, fits)
+```
+
+The Conventions section of `?trop` lists what each one sets. Penalties picked
+by placebo cross-validation depend on random draws, so to compare with a run of
+the official software, pass its penalties through `lambda`.
 
 ## Reference
 

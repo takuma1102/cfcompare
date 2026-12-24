@@ -17,7 +17,8 @@ trop(
   se = c("bootstrap", "auto", "jackknife", "none"),
   grids = NULL,
   control = trop_control(),
-  verbose = FALSE
+  verbose = FALSE,
+  convention = c("cfcompare", "paper", "python", "stata")
 )
 }
 \arguments{
@@ -38,12 +39,12 @@ are returned in \verb{$phi}.}
 
 \item{lambda}{Optional named list \code{list(time=, unit=, nn=)} to fix the
 penalties and skip cross-validation. When \code{standardize = TRUE}, supplied
-penalties are interpreted on the standardized-outcome scale. Whether \code{nn}
-is supplied here or chosen by cross-validation, the solver adds the small
-scale-relative stabilising floor \code{nn_floor} (see \code{\link[=trop_control]{trop_control()}}) to
-every \emph{finite} \code{nn} (the reported \verb{$lambda$nn} stays nominal and the
-resolved floor is stored in \verb{$lambda$nn_floor}); set
-\code{control = trop_control(nn_floor = 0)} to apply \code{nn} exactly as given.}
+penalties are interpreted on the standardized-outcome scale. They are
+applied exactly as given. (The small stabilising floor that the solver adds
+to a finite \code{nn} during and after cross-validation is off here unless you
+set it in \code{\link[=trop_control]{trop_control()}}; it stays on for \code{nn = 0}.) To reuse the
+penalties of an earlier fit, pass its \verb{$lambda} as a whole: it carries the
+floor that was used, so the fit is reproduced.}
 
 \item{standardize}{Logical; if \code{TRUE}, the outcome is standardized internally
 as \code{(Y - mean(Y)) / sd(Y)} (over all observed cells) before fitting, and
@@ -84,6 +85,11 @@ else bootstrap), or \code{"none"}.}
 \item{control}{A list of solver/CV settings from \code{\link[=trop_control]{trop_control()}}.}
 
 \item{verbose}{Logical; print CV progress.}
+
+\item{convention}{Whose conventions to follow where the TROP implementations
+differ: \code{"cfcompare"} (default; this package's own defaults, i.e. nothing
+is changed), \code{"paper"}, \code{"python"} (the official Python package) or
+\code{"stata"} (the official Stata command). See the Conventions section.}
 }
 \value{
 An object of class \code{trop}: a list with the ATT \code{estimate},
@@ -93,7 +99,8 @@ per-spell-group effects \code{tau_groups} (pooled anchor only: one row per
 group with its start/end period, unit and cell counts and \code{estimate};
 the ATT is their \code{n_cells}-weighted average), the estimated
 counterfactual matrix, the reshaped panel, and \code{scaling} (the outcome
-centre/scale used internally; the identity unless \code{standardize = TRUE}).
+centre/scale used internally; the identity unless \code{standardize = TRUE}),
+and the \code{convention} followed with any \code{convention_overrides}.
 All effect and outcome-level components are on the raw outcome scale;
 \code{panel$Y} and \code{lambda} are on the fitting scale.
 }
@@ -106,6 +113,48 @@ chosen by leave-one-out cross-validation on the control cells. The estimator
 nests DID/TWFE, matrix completion and synthetic-control-type weighting as
 special cases.
 }
+\section{Conventions}{
+
+The paper, the official Python package and the official Stata command agree
+on the working model but make different choices around it. \code{convention} sets
+the matching group of \code{trop()} and \code{\link[=trop_control]{trop_control()}} settings in one go
+(checked against Python \code{trop} v0.1.11 and Stata \code{trop} v0.2.9):\tabular{llll}{
+    \tab \code{"paper"} \tab \code{"python"} \tab \code{"stata"} \cr
+   \code{anchor} \tab \code{"per_cell"} \tab \code{"pooled"} \tab \code{"pooled"} \cr
+   \code{standardize} \tab \code{FALSE} \tab \code{FALSE} \tab \code{TRUE} \cr
+   \code{time_center} \tab not used \tab \code{"python"} \tab \code{"midpoint"} \cr
+   \code{no_overlap} \tab not defined \tab not needed \tab \code{"zero"} \cr
+   \code{nn_floor} \tab \code{0} \tab \code{0} \tab \code{0} \cr
+   \code{cv_method} \tab \code{"loocv"} \tab \code{"placebo"} \tab \code{"placebo"} \cr
+   \code{n_cv_cells} / \code{n_placebo} \tab all control cells \tab 200 draws \tab 200 draws \cr
+   \code{cv_cycles} \tab unchanged \tab until stable (at most 50) \tab until stable (at most 50) \cr
+   \code{grids} \tab unchanged \tab unchanged \tab the command's default grids \cr
+   \code{boot_resample} \tab \code{"stratified"} \tab \code{"controls"} \tab \code{"stratified"} \cr
+   \code{boot_ci} \tab unchanged \tab \code{"percentile"} \tab \code{"percentile"} \cr
+}
+
+
+Anything you set yourself wins: arguments given to \code{trop()} or
+\code{\link[=trop_control]{trop_control()}} are kept, and those that depart from the convention are
+listed in \verb{$convention_overrides} and by \code{print()}. Under \code{"stata"},
+\code{anchor = "per_cell"} is the command's \code{group(cell)} and brings its
+leave-one-out cross-validation over all control cells.
+
+\code{se} and the number of bootstrap replications are not part of a convention
+(the Stata command reports no inference unless asked, the Python package
+uses 1000 draws). With the same fixed \code{lambda}, estimates agree with the
+official software to solver tolerance. Penalties chosen by cross-validation
+need not coincide, because the placebo draws come from different random
+number generators and, for Python, the grids and starting values are the
+user's. \code{lambda} is on the scale of the fit, so the same numbers mean
+different penalties under \code{"stata"} (standardized outcome) and the others.
+
+The Python package is written for a single block of treated periods at the
+end of the panel. On any other design \code{convention = "python"} gives a
+warning and pools by treatment spell. Covariates are not part of either
+official package; supplying them uses this package's extension.
+}
+
 \examples{
 df <- sim_panel(N = 14, T = 9, n_treated = 3, t0 = 6, seed = 1)
 # fixed penalties keep this example fast and deterministic; omit `lambda`
@@ -113,6 +162,15 @@ df <- sim_panel(N = 14, T = 9, n_treated = 3, t0 = 6, seed = 1)
 fit <- trop(df, "y", "w", "id", "t",
             lambda = list(time = 0.1, unit = 0.5, nn = 2), se = "none")
 fit
+
+\donttest{
+# the same panel under each implementation's conventions
+cv <- c("paper", "python", "stata")
+fits <- lapply(stats::setNames(cv, cv), function(k)
+  trop(df, "y", "w", "id", "t", se = "none", convention = k,
+       control = trop_control(n_placebo = 20L, n_cv_cells = 20L, seed = 1L)))
+do.call(bind_att, fits)
+}
 }
 \references{
 Athey, S., Imbens, G. W., Qu, Z., & Viviano, D. (2026).

@@ -103,23 +103,56 @@ Python `trop` v0.1.11, Stata `trop` v0.2.9, cfcompare 0.2.1.
 
 :::
 
-## Numerical agreement with the official Python package
+## Since October 2026
 
-The TROP engine in cfcompare is written in base R. For correctness checks it
-has been compared with the official Python `trop` package on exactly
-comparable weighted-TWFE sample datasets, using `trop_control(svd = "full")`,
-and the results agree to numerical tolerance. The matrix-in entry point
-`trop_matrix()` keeps the Python package's signature and conventions for such
-cross-checks.
+cfcompare 0.2.2 (December 2026):
+
+- **Solver**: compiled (C++), accelerated proximal gradient with adaptive
+  restart, fixed effects and covariates profiled out by weighted least squares.
+  Versions up to 0.2.1 could stop short of the solution under strong time decay
+  (`lambda_time` of about 1 and above); see the
+  [changelog](../news/index.html).
+- **`trop(convention = "paper" / "python" / "stata")`** sets the rows of the
+  table above in one argument. Beyond the table, it also takes over the official
+  defaults of 200 placebo draws and of cycling until the penalties are stable
+  (Python, Stata), the sum over all control cells (paper), and Stata's default
+  grids.
+- **Nuclear-norm floor**: off by default when the penalties are supplied, so
+  they are applied exactly as given.
+- **Units with no usable comparison period**: `trop_control(no_overlap = "zero")`
+  gives them weight 0, as Stata does.
+
+## Numerical agreement with the official software
+
+**Python.** At the same penalties, `trop(convention = "python")` and
+`trop_matrix()` reproduce
+`TROP_TWFE_average` from `trop` v0.1.11 to 1e-5 or better on 48 combinations of
+panel and penalties, which are part of the test suite.
+
+**Stata.** At the penalties printed in the
+[README](https://github.com/justinwaddy/TROP) of `trop` v0.2.9 (Penn World
+Table panel, 111 units, 48 periods), `trop(convention = "stata")` gives:
+
+| Example | `lambda_unit`, `lambda_time`, `lambda_nn` | Stata | cfcompare |
+|:--|:--|--:|--:|
+| Single cell | 0.3, 0.325, 0.1 | 0.02629 | 0.02627 |
+| Single cell | 0.8, 2, 0.05 | 0.02356 | 0.02356 |
+| Single cell, adaptive search | 2.1167, 4.3611, 0.0009028 | 0.02242 | 0.02224 |
+| Single cell, `group(cell)` | 0.2, 0.2, 0.25 | 0.02725 | 0.02726 |
+| Block | 0.8, 1, 0.1 | 0.00923 | 0.00923 |
+| Block, `group(cell)` | 0.3, 0.2, 0.25 | -0.00719 | -0.00718 |
+| Data's own treatment, jackknife SE | 0, 1, 0.1 | 0.02050 (0.02245) | 0.02051 (0.02245) |
+
+The largest differences come with weak penalties, where the stopping rules of
+the two solvers matter most.
 
 ## Notes on cfcompare's implementation choices
 
-**Solver.** Finite nuclear-norm penalties are solved with a proximal-gradient
-soft-impute routine, as opposed to FISTA or SCS, so that the implementation
-depends only on base R; exact digits therefore need not match convex-solver
-implementations. To reconcile the difference, fix the penalties via
-`lambda = list(time =, unit =, nn =)` (bypassing cross-validation), set
-`trop_control(svd = "full")`, and match the other implementation's anchoring.
+**Solver.** The solver is compiled and uses only the BLAS / LAPACK that R uses.
+`lambda_nn = Inf` is solved exactly as weighted least squares; finite penalties
+use an accelerated proximal gradient method. To compare with another
+implementation, fix the penalties via `lambda = list(time =, unit =, nn =)`
+(bypassing cross-validation) and set `convention`.
 
 **Cross-validation.** Penalties are chosen by leave-one-control-cell-out
 prediction error by default (the paper's criterion); a placebo criterion that
@@ -147,11 +180,12 @@ trailing block (the Python signature).
 `panel_compare()`; they enter the low-rank term additively, as in Section 6.2
 of the paper.
 
-**Nuclear-norm floor.** For numerical stability, the solver adds a small
-scale-relative floor to every finite `lambda_nn` by default (the reported
-`lambda_nn` does not include it). `lambda_nn = Inf` (the DID/TWFE-like case) is
-never affected, and `trop_control(nn_floor = 0)` applies the penalties exactly
-as supplied.
+**Nuclear-norm floor.** For numerical stability, a small scale-relative floor is
+added to every finite `lambda_nn` while penalties are chosen by
+cross-validation and in the fit that follows (the reported `lambda_nn` does not
+include it). `lambda_nn = Inf` (the DID/TWFE-like case) is never affected.
+Penalties you supply are applied exactly as given. `trop_control(nn_floor = )`
+overrides either default, and `convention` turns the floor off throughout.
 
 **Standardization.** Estimation uses the raw outcome by default, so `lambda`
 values are on the outcome's natural scale; `trop(standardize = TRUE)`

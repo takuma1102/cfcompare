@@ -1,6 +1,6 @@
 Package: cfcompare
 Title: Compare DID, SDID, Matrix Completion and the Triply Robust Panel Estimator
-Version: 0.2.1
+Version: 0.2.2
 Authors@R:
     person("Takuma", "Iwasaki", email = "iwasakit@stanford.edu",
            role = c("aut", "cre", "cph"))
@@ -11,7 +11,7 @@ Description: A comparison toolkit for binary-treatment panel causal inference.
     Imbens, Qu and Viviano (2026) <doi:10.1002/jae.70061> on the same data, and
     returns their average treatment effects on the treated (ATT) on a single
     tidy schema with shared plots. TROP, DID and matrix completion are
-    implemented natively; SDID and SC are obtained through the 'synthdid'
+    implemented natively, with a compiled solver; SDID and SC are obtained through the 'synthdid'
     package, and an alternative matrix-completion / interactive fixed-effects
     estimator through 'gsynth'. The suggested packages 'synthdid' and
     'augsynth' are not on CRAN; they can be installed from GitHub at
@@ -30,7 +30,6 @@ Imports:
     stats,
     utils
 Suggests:
-    RSpectra,
     future,
     future.apply,
     patchwork,

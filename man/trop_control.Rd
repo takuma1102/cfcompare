@@ -12,6 +12,7 @@ trop_control(
   max_cells = 60L,
   time_center = c("midpoint", "python"),
   pooled_treat_distance = NULL,
+  no_overlap = c("farthest", "zero"),
   conf_level = 0.95,
   n_boot = 200L,
   boot_resample = c("stratified", "controls"),
@@ -26,8 +27,8 @@ trop_control(
 )
 }
 \arguments{
-\item{max_iter}{Maximum solver iterations. Higher by default because small
-\code{lambda_nn} converges slowly under the soft-impute iteration.}
+\item{max_iter}{Maximum solver iterations. A safeguard: the solver normally
+stops at \code{tol} long before.}
 
 \item{tol}{Reference solver convergence tolerance. The applied tolerance is
 tightened automatically as \code{lambda_nn} weakens (small penalties converge
@@ -68,6 +69,14 @@ official Stata command (v0.2.6+); it applies to the pooled anchor, the
 placebo-CV criterion and the pooled counterfactual behind the plots /
 event study, and is ignored by the per-cell anchor.}
 
+\item{no_overlap}{Unit weight of a unit that shares no usable period with the
+target (both untreated and observed), for which the paper's distance is
+0/0. \code{"farthest"} (default) gives it the largest distance found among the
+other units, hence the smallest positive weight; \code{"zero"} gives it weight
+zero when \code{lambda_unit > 0}, as the official Stata command does. This only
+arises in designs where units switch out of treatment, or with missing
+outcomes.}
+
 \item{conf_level}{Confidence level for intervals.}
 
 \item{n_boot}{Number of replications for the bootstrap standard error
@@ -84,12 +93,11 @@ single or very few treated units).}
 \item{boot_ci}{Bootstrap confidence-interval type: \code{"percentile"} or
 \code{"normal"}.}
 
-\item{svd}{Singular-value decomposition used by the soft-impute solver:
-\code{"truncated"} (default) computes only the leading singular triplets with
-\code{RSpectra} when it is installed and the matrix is large enough to benefit,
-falling back to the full SVD otherwise; \code{"full"} always uses the exact base
-R \code{svd()}. The two agree to numerical tolerance; \code{"truncated"} is faster on
-large panels, \code{"full"} is used for exact numerical-agreement checks.}
+\item{svd}{Singular-value decomposition used by the solver: \code{"truncated"}
+(default) computes only the singular triplets above the threshold, from the
+cross-product of the smaller dimension; \code{"full"} uses the complete SVD of
+the matrix itself. The two agree to numerical tolerance; \code{"full"} is slower
+and is there for exact numerical-agreement checks.}
 
 \item{cv_method}{Penalty cross-validation criterion. \code{"loocv"} (default)
 scores held-out control-cell prediction error (the paper's eq. (4)-(5));
@@ -113,7 +121,7 @@ finite \code{lambda_nn} inside the solver (\code{lambda_nn = Inf}, the DID/TWFE
 special case, is never affected). Rationale: the nuclear-norm proximal
 step soft-thresholds singular values by \verb{lambda_nn / (2 max w)}, so at
 \code{lambda_nn = 0} the step degenerates to the identity, the completion of
-the treated cells is no longer pinned down by the program, and soft-impute
+the treated cells is no longer pinned down by the program, and the solver
 converges slowly; a strictly positive floor keeps the
 weak-regularisation limit well posed. The default \code{"auto"} resolves to
 \code{nn_floor_scale * s1}, where \code{s1} is the operator norm (largest singular
@@ -121,12 +129,14 @@ value) of the two-way-demeaned control outcome -- the same data-scale
 reference the default \code{lambda_nn} grid is built from. The floor is
 therefore \emph{relative to the outcome scale}: it is resolved on the fitting
 scale, so it adapts automatically when \code{standardize = TRUE} (both modes
-get the same floor in relative terms). Supply a single non-negative
+get the same floor in relative terms). \code{"auto"} applies when the penalties
+are chosen by cross-validation; when you supply them (\code{trop(lambda = )},
+\code{\link[=trop_matrix]{trop_matrix()}}) the default is no floor, unless \code{nn_floor} or
+\code{nn_floor_scale} is set here or \code{lambda_nn} is 0. Supply a single non-negative
 number to use that exact value instead (interpreted on the fitting scale,
 like \code{lambda}), or \code{0} to disable the adjustment entirely, in which case
-penalties are applied exactly as given -- use \code{nn_floor = 0} for
-like-for-like numerical comparisons against other implementations at
-identical penalty values. The resolved value is stored in the fit as
+penalties chosen by cross-validation are applied without it as well. The
+resolved value is stored in the fit as
 \verb{$lambda$nn_floor} and printed when positive.}
 
 \item{nn_floor_scale}{Relative constant used when \code{nn_floor = "auto"}: the

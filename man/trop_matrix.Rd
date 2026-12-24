@@ -28,13 +28,8 @@ inferred from \code{W} as the rows with at least one treated cell.}
 time weights.}
 
 \item{lambda_nn}{Nuclear-norm penalty; use \code{Inf} to drop the low-rank term.
-As in \code{\link[=trop]{trop()}}, the solver adds the small scale-relative stabilising floor
-\code{nn_floor} (see \code{\link[=trop_control]{trop_control()}}) to a finite \code{lambda_nn}; \code{Inf} is never
-affected, so the weighted-TWFE special case used for the exact
-numerical-agreement checks is unchanged. For like-for-like comparisons
-against other implementations at identical finite penalty values, pass
-\code{control = trop_control(nn_floor = 0)} so \code{lambda_nn} is applied exactly
-as supplied.}
+Applied exactly as supplied, as with \code{trop(lambda = )}, unless a
+stabilising floor is set through \code{nn_floor} in \code{\link[=trop_control]{trop_control()}}.}
 
 \item{treated_periods}{Number of final columns treated as the post block, used
 to build the pre-period mask and the time-distance centre. Defaults to
@@ -60,7 +55,7 @@ weights, and the returned effect is the average over treated cells of
 \code{lambda_nn = Inf} the low-rank term is dropped and the fit is weighted two-way
 fixed effects, matching the reference to numerical tolerance. With a finite
 \code{lambda_nn} the nuclear-norm term is solved by this package's
-proximal-gradient / soft-impute routine, which targets the same convex program
+accelerated proximal-gradient solver, which targets the same convex program
 as eq. (2) (loss \verb{sum_js w (Y - alpha - beta - L)^2}, with no 1/2 factor);
 \code{lambda_nn} is therefore on the same scale as the official Python and Stata
 packages, and finite-penalty results agree with them to solver tolerance.

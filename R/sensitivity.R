@@ -157,6 +157,7 @@ trop_sensitivity <- function(data, outcome, treatment, unit, time,
   attr(out, "anchor") <- anchor
   attr(out, "axes") <- c(x = x_pen, y = y_pen)
   attr(out, "fixed") <- fixed_pen
+  attr(out, "nn_floor") <- control$nn_floor
   class(out) <- c("cf_trop_grid", "data.frame")
   out
 }
@@ -224,13 +225,15 @@ surface_matrix <- function(grid, value = c("cv_loss", "att")) {
 #'
 #' Returns the cross-validation-selected penalties of a [trop_sensitivity()]
 #' grid --- the grid cell minimising the CV loss --- as a `list(time=, unit=,
-#' nn=)`, the same shape [trop()] accepts for its `lambda` argument. So the
+#' nn=, nn_floor=)`, the shape [trop()] accepts for its `lambda` argument. So the
 #' data-driven choice on a grid can be fed straight back into a fit, e.g.
 #' `trop(..., lambda = selected_lambda(g))`, without digging the values out of
 #' `attr(g, "selected")` by hand.
 #'
 #' @param grid A `cf_trop_grid` from [trop_sensitivity()].
-#' @return A named list with the selected `time`, `unit` and `nn` penalties. The
+#' @return A named list with the selected `time`, `unit` and `nn` penalties, and
+#'   the nuclear-norm floor `nn_floor` the grid was computed with (see
+#'   [trop_control()]), so that the refit reproduces the grid's estimate. The
 #'   full selected row (including the ATT and CV loss there) remains available in
 #'   `attr(grid, "selected")`.
 #' @seealso [trop_sensitivity()], [surface_matrix()], [trop()]
@@ -247,7 +250,8 @@ surface_matrix <- function(grid, value = c("cv_loss", "att")) {
 selected_lambda <- function(grid) {
   stopifnot(inherits(grid, "cf_trop_grid"))
   s <- attr(grid, "selected")
-  list(time = s$lambda_time, unit = s$lambda_unit, nn = s$lambda_nn)
+  list(time = s$lambda_time, unit = s$lambda_unit, nn = s$lambda_nn,
+       nn_floor = attr(grid, "nn_floor"))
 }
 
 #' Heatmap of the TROP penalty-sensitivity grid

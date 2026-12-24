@@ -52,7 +52,9 @@ test_that("pooled_treat_distance is validated, stamped into the fit and reproduc
 
   Y <- .make_panel3(seed = 2)
   W <- matrix(0, nrow(Y), ncol(Y)); W[1:3, 9:12] <- 1
-  lam <- list(time = 0.4, unit = 0.6, nn = Inf)
+  # a finite lambda_nn: with Inf the ATT of a block design does not depend on the
+  # treated units' own weights (they only scale rows that fit themselves)
+  lam <- list(time = 0.4, unit = 0.6, nn = 0.5)
   ctrl0 <- trop_control(nn_floor = 0)
   ctrl1 <- trop_control(nn_floor = 0, pooled_treat_distance = list(unit = 0, time = 0))
   f0 <- trop(.long3(Y, W), "y", "w", "id", "t", lambda = lam, anchor = "pooled",

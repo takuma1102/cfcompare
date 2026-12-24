@@ -15,9 +15,12 @@
 # ---- weight building blocks -------------------------------------------------
 
 #' Unit distance to a single anchor unit (eq. 3)
+#'
+#' Units with no usable comparison period follow `no_overlap`; see
+#' `.fill_no_overlap()`.
 #' @keywords internal
 #' @noRd
-.unit_distance_to <- function(Y, W, i, t = NULL) {
+.unit_distance_to <- function(Y, W, i, t = NULL, no_overlap = "farthest") {
   N <- nrow(Y); Tt <- ncol(Y)
   ci <- (W[i, ] == 0)
   if (!is.null(t)) ci[t] <- FALSE
@@ -31,6 +34,21 @@
   n <- rowSums(useM); ssq <- rowSums(diff2)
   d <- rep(NA_real_, N); pos <- n > 0
   d[pos] <- sqrt(ssq[pos] / n[pos])
+  .fill_no_overlap(d, no_overlap)
+}
+
+#' Units with no period to compare: mark the distances that give weight zero.
+#'
+#' The paper's distance is 0/0 for a unit that shares no usable period with the
+#' target. `"farthest"` leaves it `NA`, which `.trop_weight_matrix()` maps to
+#' the largest finite distance (smallest positive weight). `"zero"` makes it
+#' `Inf`, i.e. weight zero whenever `lambda_unit > 0` -- the rule of the
+#' official Stata command (`trop_unit_weights2()`). When no unit at all has a
+#' usable period there is nothing to rank and the `NA`s are left alone.
+#' @keywords internal
+#' @noRd
+.fill_no_overlap <- function(d, no_overlap = "farthest") {
+  if (identical(no_overlap, "zero") && any(is.finite(d))) d[is.na(d)] <- Inf
   d
 }
 
@@ -58,13 +76,12 @@
 #' so with several members its own distance is generally not zero (as in the
 #' Stata command); `self_dist` overrides the members' distances with a fixed
 #' value (e.g. `0`), the `unit()` part of the Stata command's
-#' `pooled_treat_distance()` option (v0.2.6+). Units with no usable period get
-#' `NA`, which `.trop_weight_matrix()` maps to the largest finite distance
-#' (smallest positive weight) rather than to a zero weight.
+#' `pooled_treat_distance()` option (v0.2.6+). Units with no usable period
+#' follow `no_overlap`; see `.fill_no_overlap()`.
 #' @keywords internal
 #' @noRd
 .unit_distance_to_avg <- function(Y, W, treated_units, target_cols = NULL,
-                                  self_dist = NULL) {
+                                  self_dist = NULL, no_overlap = "farthest") {
   N <- nrow(Y); Tt <- ncol(Y)
   tcols <- which(colSums(W[treated_units, , drop = FALSE]) > 0)
   avg <- colMeans(Y[treated_units, , drop = FALSE], na.rm = TRUE)
@@ -78,6 +95,7 @@
   n <- rowSums(useM); ssq <- rowSums(diff2)
   d <- rep(NA_real_, N); pos <- n > 0
   d[pos] <- sqrt(ssq[pos] / n[pos])
+  d <- .fill_no_overlap(d, no_overlap)
   if (!is.null(self_dist)) d[treated_units] <- self_dist   # own-group override
   d
 }
@@ -115,8 +133,10 @@
 #' @noRd
 .trop_weight_matrix <- function(du, t_anchor, Tt, lam, self_cols = NULL,
                                 self_time = NULL) {
-  du[!is.finite(du)] <- if (any(is.finite(du))) max(du[is.finite(du)]) else 0
-  omega <- exp(-lam$unit * du)
+  # NA: no usable comparison period -> the largest finite distance. Inf (from
+  # .fill_no_overlap(, "zero")) -> weight zero, unless unit weights are off.
+  du[is.na(du)] <- if (any(is.finite(du))) max(du[is.finite(du)]) else 0
+  omega <- if (lam$unit == 0) rep(1, length(du)) else exp(-lam$unit * du)
   # time distance: min distance to the anchor period(s)
   s <- seq_len(Tt)
   if (length(t_anchor) == 1L) {
@@ -213,10 +233,24 @@
   match.arg(v, c("midpoint", "python"))
 }
 
-#' Extract the warm-startable state from a solver fit.
+#' Resolved rule for units with no usable comparison period
+#' (`trop_control(no_overlap=)`), stamped into `$lambda` like the time centre.
 #' @keywords internal
 #' @noRd
-.solver_state <- function(fit) fit[c("L", "alpha", "beta", "grand", "phi")]
+.no_overlap_of <- function(lam, ctrl = NULL) {
+  v <- lam$no_overlap
+  if (is.null(v)) v <- ctrl$no_overlap
+  if (is.null(v)) v <- "farthest"
+  match.arg(v, c("farthest", "zero"))
+}
+
+#' Extract the warm-startable state from a solver fit.
+#'
+#' The solver profiles the fixed effects and covariate coefficients out, so the
+#' low-rank part is the whole state.
+#' @keywords internal
+#' @noRd
+.solver_state <- function(fit) fit["L"]
 
 # ---- leave-one-out cross-validation (eq. 4-5) ------------------------------
 
@@ -245,7 +279,8 @@
     Wk[i, t] <- 1                       # hold this control cell out
     # unit distances do not depend on the penalties: reuse a cached value when
     # one is supplied (see .trop_select_lambda), else compute it here.
-    du <- if (is.null(du_list)) .unit_distance_to(Y, Wk, i, t) else du_list[[k]]
+    du <- if (is.null(du_list))
+      .unit_distance_to(Y, Wk, i, t, .no_overlap_of(lam, ctrl)) else du_list[[k]]
     wmat <- .trop_weight_matrix(du, t, Tt, lam)
     fit <- .trop_solve(Y, Wk, wmat, lam, ctrl,
                        state_init = if (is.null(warm)) NULL else warm[[k]],
@@ -307,6 +342,7 @@
   }
   tc  <- ctrl$time_center %||% "midpoint"
   ptd <- .check_ptd(ctrl$pooled_treat_distance)
+  nov <- .no_overlap_of(list(), ctrl)
   draws <- lapply(seq_len(n_pl), function(b) {
     tr <- sample.int(nrow(Yp), n_tr)
     Wp <- matrix(0, nrow(Yp), ncol(Yp))
@@ -316,7 +352,7 @@
     # overrides included, as in the Stata command's placebo CV).
     groups <- lapply(.treatment_spells(Wp), function(g) {
       g$t_center <- .treated_block_center(g$cols, tc)
-      g$du       <- .unit_distance_to_avg(Yp, Wp, g$us, g$cols, ptd$unit)
+      g$du       <- .unit_distance_to_avg(Yp, Wp, g$us, g$cols, ptd$unit, nov)
       g$self_time <- ptd$time
       g
     })
@@ -445,12 +481,18 @@
     du_cache <- lapply(seq_len(nrow(cv_cells)), function(k) {
       i <- cv_cells[k, 1]; t <- cv_cells[k, 2]
       Wk <- W; Wk[i, t] <- 1
-      .unit_distance_to(Y, Wk, i, t)
+      .unit_distance_to(Y, Wk, i, t, .no_overlap_of(list(), ctrl))
     })
     eval_one <- function(lam, warm = NULL, keep_state = FALSE)
       .trop_cv_Q(Y, W, lam, ctrl, cv_cells, du_list = du_cache, X = X,
                  warm = warm, keep_state = keep_state)
   }
+
+  # Triplets already scored: the cycles come back to the same ones (the last
+  # cycle, which only confirms the choice, consists of nothing else).
+  seen <- new.env(hash = TRUE, parent = emptyenv())
+  key <- function(lam)
+    paste(format(c(lam$time, lam$unit, lam$nn), digits = 17), collapse = " ")
 
   pick <- function(lam, which, grid) {
     # Warm-start nuclear path (as in the official Stata command): sweep the
@@ -466,9 +508,13 @@
     qs <- numeric(length(grid))
     for (gi in seq_along(grid)) {
       l2 <- lam; l2[[which]] <- grid[gi]
-      ev <- eval_one(l2, warm = if (is_nn) warm else NULL, keep_state = is_nn)
-      qs[gi] <- ev$Q
-      if (is_nn) warm <- ev$warm
+      k <- key(l2)
+      if (is.null(seen[[k]])) {
+        ev <- eval_one(l2, warm = if (is_nn) warm else NULL, keep_state = is_nn)
+        assign(k, ev$Q, envir = seen)
+        if (is_nn) warm <- ev$warm
+      }
+      qs[gi] <- seen[[k]]
     }
     best <- grid[which.min(qs)]
     if (verbose) {
@@ -491,7 +537,7 @@
     lam$nn   <- pick(lam, "nn",   grids$nn)
     if (identical(prev, lam[c("time", "unit", "nn")])) break
   }
-  lam$Q <- eval_one(lam)$Q
+  lam$Q <- seen[[key(lam)]] %||% eval_one(lam)$Q
   lam
 }
 
@@ -561,6 +607,33 @@
   cc * s1
 }
 
+#' Default nuclear-norm floor when the penalties are given rather than chosen.
+#'
+#' The floor is there for the penalty search. A penalty the user typed in is
+#' applied as typed: with `lambda` supplied and the floor left at its default,
+#' the floor is 0. Three cases keep one:
+#' * the user asked for it (`nn_floor` or `nn_floor_scale` set in
+#'   [trop_control()]);
+#' * `lambda` carries `nn_floor`, i.e. it comes from an earlier fit
+#'   (`fit$lambda`) or from [selected_lambda()], and has to reproduce it;
+#' * `lambda_nn` is exactly 0, where the counterfactual is not determined
+#'   without a floor.
+#' @keywords internal
+#' @noRd
+.nn_floor_given_lambda <- function(control, lambda) {
+  asked <- any(c("nn_floor", "nn_floor_scale") %in% attr(control, "supplied")) ||
+    !identical(control$nn_floor %||% "auto", "auto") ||
+    !isTRUE(all.equal(control$nn_floor_scale %||% 1e-3, 1e-3))
+  if (is.null(lambda) || asked) return(control)
+  own <- lambda$nn_floor
+  if (is.numeric(own) && length(own) == 1L && is.finite(own) && own >= 0) {
+    control$nn_floor <- own
+  } else if (!isTRUE(lambda$nn == 0)) {
+    control$nn_floor <- 0
+  }
+  control
+}
+
 #' Default penalty grids derived from the data scale.
 #' @keywords internal
 #' @noRd
@@ -618,12 +691,12 @@
 #'   are returned in `$phi`.
 #' @param lambda Optional named list `list(time=, unit=, nn=)` to fix the
 #'   penalties and skip cross-validation. When `standardize = TRUE`, supplied
-#'   penalties are interpreted on the standardized-outcome scale. Whether `nn`
-#'   is supplied here or chosen by cross-validation, the solver adds the small
-#'   scale-relative stabilising floor `nn_floor` (see [trop_control()]) to
-#'   every *finite* `nn` (the reported `$lambda$nn` stays nominal and the
-#'   resolved floor is stored in `$lambda$nn_floor`); set
-#'   `control = trop_control(nn_floor = 0)` to apply `nn` exactly as given.
+#'   penalties are interpreted on the standardized-outcome scale. They are
+#'   applied exactly as given. (The small stabilising floor that the solver adds
+#'   to a finite `nn` during and after cross-validation is off here unless you
+#'   set it in [trop_control()]; it stays on for `nn = 0`.) To reuse the
+#'   penalties of an earlier fit, pass its `$lambda` as a whole: it carries the
+#'   floor that was used, so the fit is reproduced.
 #' @param standardize Logical; if `TRUE`, the outcome is standardized internally
 #'   as `(Y - mean(Y)) / sd(Y)` (over all observed cells) before fitting, and
 #'   the ATT, standard error, confidence interval, per-cell effects and
@@ -658,6 +731,49 @@
 #' @param grids Optional list of penalty grids; see [trop_control()].
 #' @param control A list of solver/CV settings from [trop_control()].
 #' @param verbose Logical; print CV progress.
+#' @param convention Whose conventions to follow where the TROP implementations
+#'   differ: `"cfcompare"` (default; this package's own defaults, i.e. nothing
+#'   is changed), `"paper"`, `"python"` (the official Python package) or
+#'   `"stata"` (the official Stata command). See the Conventions section.
+#' @section Conventions:
+#' The paper, the official Python package and the official Stata command agree
+#' on the working model but make different choices around it. `convention` sets
+#' the matching group of `trop()` and [trop_control()] settings in one go
+#' (checked against Python `trop` v0.1.11 and Stata `trop` v0.2.9):
+#'
+#' | | `"paper"` | `"python"` | `"stata"` |
+#' |:--|:--|:--|:--|
+#' | `anchor` | `"per_cell"` | `"pooled"` | `"pooled"` |
+#' | `standardize` | `FALSE` | `FALSE` | `TRUE` |
+#' | `time_center` | not used | `"python"` | `"midpoint"` |
+#' | `no_overlap` | not defined | not needed | `"zero"` |
+#' | `nn_floor` | `0` | `0` | `0` |
+#' | `cv_method` | `"loocv"` | `"placebo"` | `"placebo"` |
+#' | `n_cv_cells` / `n_placebo` | all control cells | 200 draws | 200 draws |
+#' | `cv_cycles` | unchanged | until stable (at most 50) | until stable (at most 50) |
+#' | `grids` | unchanged | unchanged | the command's default grids |
+#' | `boot_resample` | `"stratified"` | `"controls"` | `"stratified"` |
+#' | `boot_ci` | unchanged | `"percentile"` | `"percentile"` |
+#'
+#' Anything you set yourself wins: arguments given to `trop()` or
+#' [trop_control()] are kept, and those that depart from the convention are
+#' listed in `$convention_overrides` and by `print()`. Under `"stata"`,
+#' `anchor = "per_cell"` is the command's `group(cell)` and brings its
+#' leave-one-out cross-validation over all control cells.
+#'
+#' `se` and the number of bootstrap replications are not part of a convention
+#' (the Stata command reports no inference unless asked, the Python package
+#' uses 1000 draws). With the same fixed `lambda`, estimates agree with the
+#' official software to solver tolerance. Penalties chosen by cross-validation
+#' need not coincide, because the placebo draws come from different random
+#' number generators and, for Python, the grids and starting values are the
+#' user's. `lambda` is on the scale of the fit, so the same numbers mean
+#' different penalties under `"stata"` (standardized outcome) and the others.
+#'
+#' The Python package is written for a single block of treated periods at the
+#' end of the panel. On any other design `convention = "python"` gives a
+#' warning and pools by treatment spell. Covariates are not part of either
+#' official package; supplying them uses this package's extension.
 #' @return An object of class `trop`: a list with the ATT `estimate`,
 #'   `std.error`, `conf.low`/`conf.high`, the selected penalties `lambda`,
 #'   any covariate coefficients `phi`, per-cell effects (`tau_cells`), the
@@ -665,7 +781,8 @@
 #'   group with its start/end period, unit and cell counts and `estimate`;
 #'   the ATT is their `n_cells`-weighted average), the estimated
 #'   counterfactual matrix, the reshaped panel, and `scaling` (the outcome
-#'   centre/scale used internally; the identity unless `standardize = TRUE`).
+#'   centre/scale used internally; the identity unless `standardize = TRUE`),
+#'   and the `convention` followed with any `convention_overrides`.
 #'   All effect and outcome-level components are on the raw outcome scale;
 #'   `panel$Y` and `lambda` are on the fitting scale.
 #' @references Athey, S., Imbens, G. W., Qu, Z., & Viviano, D. (2026).
@@ -677,6 +794,15 @@
 #' fit <- trop(df, "y", "w", "id", "t",
 #'             lambda = list(time = 0.1, unit = 0.5, nn = 2), se = "none")
 #' fit
+#'
+#' \donttest{
+#' # the same panel under each implementation's conventions
+#' cv <- c("paper", "python", "stata")
+#' fits <- lapply(stats::setNames(cv, cv), function(k)
+#'   trop(df, "y", "w", "id", "t", se = "none", convention = k,
+#'        control = trop_control(n_placebo = 20L, n_cv_cells = 20L, seed = 1L)))
+#' do.call(bind_att, fits)
+#' }
 #' @export
 trop <- function(data, outcome, treatment, unit, time,
                  covariates = NULL,
@@ -686,9 +812,17 @@ trop <- function(data, outcome, treatment, unit, time,
                  se = c("bootstrap", "auto", "jackknife", "none"),
                  grids = NULL,
                  control = trop_control(),
-                 verbose = FALSE) {
+                 verbose = FALSE,
+                 convention = c("cfcompare", "paper", "python", "stata")) {
+  convention <- match.arg(convention)
+  given <- c(if (!missing(anchor)) "anchor",
+             if (!missing(standardize)) "standardize",
+             if (!is.null(grids)) "grids")
   anchor <- match.arg(anchor)
   se <- match.arg(se)
+  cs <- .apply_convention(convention, given, anchor, standardize, grids, control)
+  anchor <- cs$anchor; standardize <- cs$standardize
+  grids <- cs$grids; control <- cs$control
   m <- .panel_to_matrices(data, outcome, treatment, unit, time)
   # Optional outcome standardization (Stata convention): fit on
   # (Y - mean) / sd and map the results back to the raw scale below.
@@ -697,12 +831,22 @@ trop <- function(data, outcome, treatment, unit, time,
   Y <- m$Y; W <- m$W
   pat <- .assignment_pattern(W)
   X <- .covariate_matrices(data, covariates, unit, time, m$units, m$times)
+  if (convention == "python" && !identical(pat$type, "block"))
+    warning("convention = \"python\": the official Python package assumes one ",
+            "block of treated periods at the end of the panel. This design is ",
+            "not of that form, so cells are pooled by treatment spell instead.",
+            call. = FALSE)
+  if (convention %in% c("python", "stata") && !is.null(X))
+    message("Note: the official ", if (convention == "python") "Python package"
+            else "Stata command", " has no covariates; using cfcompare's ",
+            "covariate extension.")
 
   n_cells <- pat$n_treated_cells
   if (anchor == "auto") {
     anchor <- if (n_cells <= control$max_cells) "per_cell" else "pooled"
   }
 
+  control <- .nn_floor_given_lambda(control, lambda)
   # Resolve the nuclear-norm stabilising floor (trop_control(nn_floor=)) on the
   # fitting-scale outcome -- so it is scale-relative both for raw and for
   # standardized fits -- and share the operator-norm computation with the
@@ -727,10 +871,90 @@ trop <- function(data, outcome, treatment, unit, time,
       scaling = sc,
       outcome = outcome,
       covariates = covariates,
+      convention = convention,
+      convention_overrides = cs$overrides,
       call = match.call()
     )),
     class = "trop"
   )
+}
+
+#' Settings behind `trop(convention = )`.
+#'
+#' `args` are `trop()` arguments and `control` are `trop_control()` settings.
+#' Only settings on which the implementations differ are listed; whatever is
+#' absent keeps this package's default. Checked against the sources of Python
+#' `trop` v0.1.11 (`estimator.py`, `cv.py`, `inference.py`) and Stata `trop`
+#' v0.2.9 (`trop.ado`). Keep in step with the comparison table in
+#' vignettes/articles/implementation-comparison.Rmd.
+#' @keywords internal
+#' @noRd
+.convention_settings <- function(convention) {
+  switch(convention,
+    paper = list(
+      args = list(anchor = "per_cell", standardize = FALSE),
+      # eq. (5) sums over every control cell
+      control = list(cv_method = "loocv", n_cv_cells = Inf, nn_floor = 0,
+                     boot_resample = "stratified")),
+    python = list(
+      args = list(anchor = "pooled", standardize = FALSE),
+      control = list(time_center = "python", nn_floor = 0,
+                     cv_method = "placebo", n_placebo = 200L, cv_cycles = 50L,
+                     boot_resample = "controls", boot_ci = "percentile")),
+    stata = list(
+      args = list(anchor = "pooled", standardize = TRUE,
+                  # the command's default grids, on the standardized scale
+                  grids = list(
+                    unit = c(0, 0.1, 0.2, 0.3, 0.5, 0.8, 1.2, 1.6, 2),
+                    time = c(0, 0.025, 0.05, 0.1, 0.2, 0.35, 0.5, 0.75, 1, 2, 4),
+                    nn = c(0.005, 0.01, 0.025, 0.05, 0.1, 0.25, 0.5, 1, Inf))),
+      control = list(time_center = "midpoint", no_overlap = "zero",
+                     nn_floor = 0, cv_method = "placebo", n_placebo = 200L,
+                     cv_cycles = 50L, boot_resample = "stratified",
+                     boot_ci = "percentile")),
+    list(args = list(), control = list())
+  )
+}
+
+#' Apply a convention without touching what the user set.
+#'
+#' `given` names the `trop()` arguments the user supplied. A control setting
+#' counts as supplied when [trop_control()] recorded it as such, or when it
+#' differs from the default (a control list that was edited by hand). Supplied
+#' settings are kept; the ones that differ from the convention are returned as
+#' `overrides`.
+#' @keywords internal
+#' @noRd
+.apply_convention <- function(convention, given, anchor, standardize, grids,
+                              control) {
+  args <- list(anchor = anchor, standardize = standardize, grids = grids)
+  over <- character(0)
+  cs <- .convention_settings(convention)
+  if (convention == "stata" && "anchor" %in% given &&
+      identical(anchor, "per_cell")) {
+    # the command's group(cell): leave-one-out CV over all control cells
+    cs$args$anchor <- "per_cell"
+    cs$control$n_placebo <- NULL
+    cs$control$cv_method <- "loocv"
+    cs$control$n_cv_cells <- Inf
+  }
+  for (nm in names(cs$args)) {
+    if (!nm %in% given) args[[nm]] <- cs$args[[nm]]
+    else if (!identical(args[[nm]], cs$args[[nm]])) over <- c(over, nm)
+  }
+  if (length(cs$control)) {
+    dflt <- trop_control()
+    for (nm in names(cs$control)) {
+      want <- cs$control[[nm]]; have <- control[[nm]]
+      set <- nm %in% attr(control, "supplied") ||
+        !(is.null(have) || isTRUE(all.equal(have, dflt[[nm]])))
+      if (!set) control[[nm]] <- want
+      else if (!isTRUE(all.equal(have, want))) over <- c(over, nm)
+    }
+  }
+  c(args[c("anchor", "standardize")], list(grids = args$grids,
+                                           control = control,
+                                           overrides = over))
 }
 
 #' Outcome scaling used by [trop()] (`standardize` option).
@@ -807,9 +1031,11 @@ trop <- function(data, outcome, treatment, unit, time,
   # penalty even under a fresh trop_control().
   lam$nn_floor <- control$nn_floor
   # Likewise the pooled time-centre convention (trop_control(time_center=))
-  # and the own-group distance overrides (pooled_treat_distance=).
+  # the own-group distance overrides (pooled_treat_distance=) and the rule for
+  # units without a usable comparison period (no_overlap=).
   lam$time_center <- .time_center_of(list(), control)
   lam$pooled_treat_distance <- .check_ptd(control$pooled_treat_distance)
+  lam$no_overlap <- .no_overlap_of(list(), control)
 
   est <- .trop_att(Y, W, lam, control, anchor, pat, X = X)
 
@@ -919,7 +1145,7 @@ trop <- function(data, outcome, treatment, unit, time,
     st_prev <- NULL       # warm start: reuse the previous cell's full state
     for (k in seq_len(nrow(treated_cells))) {
       i <- treated_cells[k, 1]; t <- treated_cells[k, 2]
-      du <- .unit_distance_to(Y, W, i, t)
+      du <- .unit_distance_to(Y, W, i, t, .no_overlap_of(lam, ctrl))
       wmat <- .trop_weight_matrix(du, t, Tt, lam)
       fit <- .trop_solve(Y, W, wmat, lam, ctrl, state_init = st_prev, X = X)
       Mhat[i, t] <- fit$M[i, t]
@@ -984,7 +1210,8 @@ trop <- function(data, outcome, treatment, unit, time,
   for (g in seq_along(groups)) {
     gr <- groups[[g]]
     if (is.null(fit) || !uniform) {
-      du <- .unit_distance_to_avg(Y, W, gr$us, gr$cols, ptd$unit)
+      du <- .unit_distance_to_avg(Y, W, gr$us, gr$cols, ptd$unit,
+                                  .no_overlap_of(lam, ctrl))
       wmat <- .trop_weight_matrix(du, .treated_block_center(gr$cols, tc), Tt, lam,
                                   self_cols = gr$cols, self_time = ptd$time)
       fit <- .trop_solve(Y, W, wmat, lam, ctrl, state_init = st_prev, X = X)
@@ -1110,8 +1337,8 @@ trop <- function(data, outcome, treatment, unit, time,
 
 #' Control settings for [trop()]
 #'
-#' @param max_iter Maximum solver iterations. Higher by default because small
-#'   `lambda_nn` converges slowly under the soft-impute iteration.
+#' @param max_iter Maximum solver iterations. A safeguard: the solver normally
+#'   stops at `tol` long before.
 #' @param tol Reference solver convergence tolerance. The applied tolerance is
 #'   tightened automatically as `lambda_nn` weakens (small penalties converge
 #'   slowly), keeping accuracy roughly constant across the penalty grid; a fixed
@@ -1160,6 +1387,13 @@ trop <- function(data, outcome, treatment, unit, time,
 #'   official Stata command (v0.2.6+); it applies to the pooled anchor, the
 #'   placebo-CV criterion and the pooled counterfactual behind the plots /
 #'   event study, and is ignored by the per-cell anchor.
+#' @param no_overlap Unit weight of a unit that shares no usable period with the
+#'   target (both untreated and observed), for which the paper's distance is
+#'   0/0. `"farthest"` (default) gives it the largest distance found among the
+#'   other units, hence the smallest positive weight; `"zero"` gives it weight
+#'   zero when `lambda_unit > 0`, as the official Stata command does. This only
+#'   arises in designs where units switch out of treatment, or with missing
+#'   outcomes.
 #' @param conf_level Confidence level for intervals.
 #' @param n_boot Number of replications for the bootstrap standard error
 #'   (`se = "bootstrap"`).
@@ -1177,7 +1411,7 @@ trop <- function(data, outcome, treatment, unit, time,
 #'   special case, is never affected). Rationale: the nuclear-norm proximal
 #'   step soft-thresholds singular values by `lambda_nn / (2 max w)`, so at
 #'   `lambda_nn = 0` the step degenerates to the identity, the completion of
-#'   the treated cells is no longer pinned down by the program, and soft-impute
+#'   the treated cells is no longer pinned down by the program, and the solver
 #'   converges slowly; a strictly positive floor keeps the
 #'   weak-regularisation limit well posed. The default `"auto"` resolves to
 #'   `nn_floor_scale * s1`, where `s1` is the operator norm (largest singular
@@ -1185,24 +1419,25 @@ trop <- function(data, outcome, treatment, unit, time,
 #'   reference the default `lambda_nn` grid is built from. The floor is
 #'   therefore *relative to the outcome scale*: it is resolved on the fitting
 #'   scale, so it adapts automatically when `standardize = TRUE` (both modes
-#'   get the same floor in relative terms). Supply a single non-negative
+#'   get the same floor in relative terms). `"auto"` applies when the penalties
+#'   are chosen by cross-validation; when you supply them (`trop(lambda = )`,
+#'   [trop_matrix()]) the default is no floor, unless `nn_floor` or
+#'   `nn_floor_scale` is set here or `lambda_nn` is 0. Supply a single non-negative
 #'   number to use that exact value instead (interpreted on the fitting scale,
 #'   like `lambda`), or `0` to disable the adjustment entirely, in which case
-#'   penalties are applied exactly as given -- use `nn_floor = 0` for
-#'   like-for-like numerical comparisons against other implementations at
-#'   identical penalty values. The resolved value is stored in the fit as
+#'   penalties chosen by cross-validation are applied without it as well. The
+#'   resolved value is stored in the fit as
 #'   `$lambda$nn_floor` and printed when positive.
 #' @param nn_floor_scale Relative constant used when `nn_floor = "auto"`: the
 #'   resolved floor is `nn_floor_scale * s1` (default `1e-3`, i.e. 0.1\% of the
 #'   data's operator norm -- an epsilon next to the default `lambda_nn` grid,
 #'   whose smallest finite point is `0.04 * s1`). Ignored when `nn_floor` is
 #'   numeric.
-#' @param svd Singular-value decomposition used by the soft-impute solver:
-#'   `"truncated"` (default) computes only the leading singular triplets with
-#'   `RSpectra` when it is installed and the matrix is large enough to benefit,
-#'   falling back to the full SVD otherwise; `"full"` always uses the exact base
-#'   R `svd()`. The two agree to numerical tolerance; `"truncated"` is faster on
-#'   large panels, `"full"` is used for exact numerical-agreement checks.
+#' @param svd Singular-value decomposition used by the solver: `"truncated"`
+#'   (default) computes only the singular triplets above the threshold, from the
+#'   cross-product of the smaller dimension; `"full"` uses the complete SVD of
+#'   the matrix itself. The two agree to numerical tolerance; `"full"` is slower
+#'   and is there for exact numerical-agreement checks.
 #' @param workers Number of parallel workers for the embarrassingly parallel
 #'   loops (cross-validation cells, and the bootstrap / jackknife
 #'   replicates). `1` (default) runs serially. Values `> 1` use
@@ -1217,6 +1452,7 @@ trop_control <- function(max_iter = 2000L, tol = 1e-6,
                          max_cells = 60L,
                          time_center = c("midpoint", "python"),
                          pooled_treat_distance = NULL,
+                         no_overlap = c("farthest", "zero"),
                          conf_level = 0.95,
                          n_boot = 200L,
                          boot_resample = c("stratified", "controls"),
@@ -1226,6 +1462,8 @@ trop_control <- function(max_iter = 2000L, tol = 1e-6,
                          nn_floor = "auto", nn_floor_scale = 1e-3,
                          workers = 1L,
                          seed = NULL) {
+  supplied <- setdiff(names(match.call())[-1L], "")
+  no_overlap <- match.arg(no_overlap)
   boot_ci <- match.arg(boot_ci)
   boot_resample <- match.arg(boot_resample)
   svd <- match.arg(svd)
@@ -1241,16 +1479,20 @@ trop_control <- function(max_iter = 2000L, tol = 1e-6,
         is.finite(nn_floor_scale) && nn_floor_scale >= 0))
     stop("`nn_floor_scale` must be a single non-negative finite number.",
          call. = FALSE)
-  list(max_iter = max_iter, tol = tol, n_cv_cells = n_cv_cells,
+  out <- list(max_iter = max_iter, tol = tol, n_cv_cells = n_cv_cells,
        cv_cycles = cv_cycles, max_cells = max_cells,
        time_center = time_center,
        pooled_treat_distance = pooled_treat_distance,
+       no_overlap = no_overlap,
        conf_level = conf_level, n_boot = n_boot,
        boot_resample = boot_resample, boot_ci = boot_ci,
        svd = svd, cv_method = cv_method, n_placebo = n_placebo,
        nn_floor = nn_floor, nn_floor_scale = nn_floor_scale,
        workers = workers,
        seed = seed)
+  # what the caller set explicitly, so trop(convention = ) can leave it alone
+  if (length(supplied)) attr(out, "supplied") <- supplied
+  out
 }
 
 #' @export
@@ -1283,6 +1525,12 @@ print.trop <- function(x, ...) {
   }
   cat(sprintf("  estimated rank(L)=%s, anchor=%s, design=%s\n",
               x$rank, x$anchor, x$pattern$type))
+  if (!identical(x$convention %||% "cfcompare", "cfcompare")) {
+    ov <- x$convention_overrides
+    cat(sprintf("  convention: %s%s\n", x$convention,
+                if (length(ov)) paste0(" (except as set by you: ",
+                                       paste(ov, collapse = ", "), ")") else ""))
+  }
   cat(sprintf("  treated cells=%d across %d unit(s)\n",
               x$pattern$n_treated_cells, x$pattern$n_treated_units))
   ptd <- x$lambda$pooled_treat_distance

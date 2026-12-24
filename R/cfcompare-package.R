@@ -24,6 +24,7 @@
 #' @importFrom stats as.formula median na.omit qnorm rnorm sd vcov
 #' @importFrom utils modifyList
 #' @importFrom ggplot2 autoplot .data
+#' @useDynLib cfcompare, .registration = TRUE
 "_PACKAGE"
 
 # Re-export the ggplot2 generic so autoplot() works without attaching ggplot2.

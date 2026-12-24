@@ -74,7 +74,9 @@ compare_se_modes <- function(data, outcome, treatment, unit, time,
                covariates = covariates, lambda = lambda, anchor = anchor,
                se = "none", control = control)
   lam0 <- fit0$lambda
-  lam <- list(time = lam0$time, unit = lam0$unit, nn = lam0$nn)
+  # with the floor of that fit, so estimate and standard errors share it
+  lam <- list(time = lam0$time, unit = lam0$unit, nn = lam0$nn,
+              nn_floor = lam0$nn_floor)
 
   # Bootstrap replication count, captured from the bootstrap fit (the achieved
   # number of finite resamples, exactly as autoplot.trop() reports) so the plot

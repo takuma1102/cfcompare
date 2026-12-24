@@ -46,7 +46,8 @@ test_that("selected_lambda returns a trop()-ready penalty list", {
                         control = trop_control(n_cv_cells = 15L, cv_cycles = 1L),
                         seed = 1)
   lam <- selected_lambda(g)
-  expect_named(lam, c("time", "unit", "nn"))
+  # nn_floor: the floor the grid was computed with, so a refit reproduces it
+  expect_named(lam, c("time", "unit", "nn", "nn_floor"))
   sel <- attr(g, "selected")
   expect_equal(lam$time, sel$lambda_time)
   expect_equal(lam$unit, sel$lambda_unit)
