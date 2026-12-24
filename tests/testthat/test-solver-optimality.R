@@ -112,3 +112,30 @@ test_that("degenerate inputs are handled", {
   expect_true(all(is.finite(cfcompare:::.mcnnm_fit(p$Y, 0 * mask, p$w, 1)$M)))
   expect_false(cfcompare:::.mcnnm_fit(p$Y, p$mask, p$w, 0.01, max_iter = 3L)$converged)
 })
+
+test_that("extreme weights keep full accuracy (closed form)", {
+  # One treated unit, treated to the end of the panel, lambda_nn = Inf: TROP is
+  # a difference in differences with unit weights omega and time weights theta.
+  # With a long treated spell and fast decay the treated unit is only observed
+  # where the weights are tiny (here down to 1e-90), which must not matter.
+  set.seed(8)
+  N <- 12; Tt <- 60; post <- 21:60
+  Y <- 10 + outer(rnorm(N), rep(1, Tt)) + outer(rep(1, N), cumsum(rnorm(Tt))) +
+    matrix(rnorm(N * Tt, sd = 0.4), N, Tt)
+  W <- matrix(0, N, Tt); W[1, post] <- 1
+  df <- data.frame(id = c(row(Y)), t = c(col(Y)), y = c(Y), w = c(W))
+  pre <- setdiff(seq_len(Tt), post)
+  du <- sqrt(rowMeans(sweep(Y[-1, pre], 2, Y[1, pre])^2))
+  for (time in c(0.2, 1, 5)) for (unit in c(0, 0.8)) {
+    om <- exp(-unit * du); om <- om / sum(om)
+    th <- exp(time * (pre - max(pre))); th <- th / sum(th)
+    ref <- mean(Y[1, post]) - sum(th * Y[1, pre]) -
+      sum(om * (rowMeans(Y[-1, post]) - drop(Y[-1, pre] %*% th)))
+    for (anchor in c("per_cell", "pooled")) for (std in c(FALSE, TRUE)) {
+      lam <- list(time = time, unit = unit * (if (std) stats::sd(Y) else 1), nn = Inf)
+      f <- trop(df, "y", "w", "id", "t", lambda = lam, anchor = anchor,
+                standardize = std, se = "none")
+      expect_equal(f$estimate, ref, tolerance = 1e-10)
+    }
+  }
+})

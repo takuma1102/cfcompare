@@ -1,3 +1,14 @@
+# cfcompare 0.2.2.9000
+
+* **Fixed wrong estimates of the 0.2.2 solver under very fast time decay
+  combined with a long treated period.** When the weights of a treated unit's
+  untreated periods fell below about 1e-24 of the largest weight, rounding
+  errors in the fixed effects grew, from small errors to meaningless ATTs. This
+  takes a large `lambda_time` (about 2 to 4 with 30 or so treated periods), as
+  in the default grid of `convention = "stata"`; `anchor = "per_cell"` is
+  affected most. The fixed effects are now computed without subtracting
+  weights, which keeps full accuracy whatever the range of the weights.
+
 # cfcompare 0.2.2
 
 ## Results that change

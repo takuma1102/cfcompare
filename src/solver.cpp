@@ -216,65 +216,78 @@ struct Svt {
 // ---- weighted two-way fixed effects (and covariates) ------------------------
 
 // Weighted least-squares projection on row effects, column effects and
-// covariates, for an n x m problem with n >= m. The row effects are eliminated
-// first; the m x m system left for the column effects is scaled by its
-// diagonal, so weights spanning many orders of magnitude (fast time or unit
-// decay) do no harm, and inverted once as a pseudo-inverse (it is singular by
-// construction: a constant can move between rows and columns).
+// covariates, for an n x m problem with n >= m.
+//
+// Fast time decay makes the weights span hundreds of orders of magnitude, and
+// the answer can hang on the smallest of them (a treated unit is only observed
+// far from its last treated period). So the column effects are found without
+// ever subtracting weights: after the row effects are eliminated, the columns
+// form a network whose links c_ks = sum_j w_jk w_js / wr_j are positive, and
+// they are eliminated one by one, lightest first, passing their links on to the
+// others (the Grassmann-Taksar-Heyman scheme). Every sum then has terms of one
+// sign, and each effect is accurate relative to its own weights.
 struct TwoWay {
-  int n, m, K;
+  int n, m, K, mm_;                      // mm_: columns with any weight
   const double *w;                       // weights in [0, 1]; 0 = not used
-  double *wr, *wc, *sc, *pinv;           // margins, scaling, pseudo-inverse
-  double *rm, *rhs, *tmp;
+  double *wr, *wc;                       // margins
+  int *ord;                              // columns with weight, lightest first
+  double *dk, *share;                    // elimination: totals and link shares
+  double *rm, *rhs;
   double *a, *b;                         // effects from the last solve
   double *q, *rr, *xa, *xb, *sw, *coef;  // covariates: Q, R, their effects
   bool *kept;
 
-  void init(int n_, int m_, const double *w_, SymEig &eig) {
+  void init(int n_, int m_, const double *w_) {
     n = n_; m = m_; w = w_; K = 0;
-    wr = dalloc(n); wc = dalloc(m); sc = dalloc(m);
-    rm = dalloc(n); rhs = dalloc(m); tmp = dalloc(m);
+    wr = dalloc(n); wc = dalloc(m);
+    rm = dalloc(n); rhs = dalloc(m);
     a = dalloc(n); b = dalloc(m);
+    ord = ialloc(m); dk = dalloc(m);
     const usize mm = static_cast<usize>(m) * m;
-    pinv = dalloc(mm);
+    share = dalloc(mm);
     std::fill(wr, wr + n, 0.0);
+    mm_ = 0;
     for (int s = 0; s < m; ++s) {
       double t = 0.0;
       const double *ws = w + static_cast<usize>(s) * n;
       for (int j = 0; j < n; ++j) { t += ws[j]; wr[j] += ws[j]; }
       wc[s] = t;
-      sc[s] = t > 0.0 ? 1.0 / std::sqrt(t) : 0.0;
+      if (t > 0.0) ord[mm_++] = s;
     }
-    // scaled Schur complement I - sc (w' diag(1 / wr) w) sc
+    const double *key = wc;
+    std::sort(ord, ord + mm_, [key](int x, int y) {
+      return key[x] < key[y] || (key[x] == key[y] && x < y);
+    });
+    // links between columns through the rows
     double *h = dalloc(static_cast<usize>(n) * m);
     for (int s = 0; s < m; ++s)
       for (int j = 0; j < n; ++j) {
         const usize k = j + static_cast<usize>(s) * n;
-        h[k] = wr[j] > 0.0 ? w[k] * sc[s] / std::sqrt(wr[j]) : 0.0;
+        h[k] = wr[j] > 0.0 ? w[k] / std::sqrt(wr[j]) : 0.0;
       }
-    double *S = dalloc(mm);
-    const double minus = -1.0, zero = 0.0, one = 1.0;
-    F77_CALL(dsyrk)("U", "T", &m, &n, &minus, h, &n, &zero, S, &m FCONE FCONE);
+    double *c = dalloc(mm);
+    const double zero = 0.0, one = 1.0;
+    F77_CALL(dsyrk)("U", "T", &m, &n, &one, h, &n, &zero, c, &m FCONE FCONE);
     for (int s = 0; s < m; ++s)
-      S[s + static_cast<usize>(s) * m] += wc[s] > 0.0 ? 1.0 : 0.0;
-    eig.run(S);
-    // eigenvalues lie in [0, 1]; those at rounding level are the null space
-    const double cut = 1e-12 * std::max(n, m);
-    int r = 0;
-    double *v = dalloc(mm);
-    for (int k = 0; k < m; ++k) {
-      if (eig.w[k] <= cut) continue;
-      const double f = 1.0 / std::sqrt(eig.w[k]);
-      for (int i = 0; i < m; ++i)
-        v[i + static_cast<usize>(r) * m] =
-          f * S[i + static_cast<usize>(k) * m];
-      ++r;
-    }
-    if (r > 0) {
-      F77_CALL(dgemm)("N", "T", &m, &m, &r, &one, v, &m, v, &m, &zero, pinv,
-                      &m FCONE FCONE);
-    } else {
-      std::fill(pinv, pinv + mm, 0.0);
+      for (int k = s + 1; k < m; ++k)
+        c[k + static_cast<usize>(s) * m] = c[s + static_cast<usize>(k) * m];
+    // eliminate; share[p, r] is the part of column p's links that goes to r
+    for (int p = 0; p < mm_; ++p) {
+      const int k = ord[p];
+      const double *ck = c + static_cast<usize>(k) * m;
+      double d = 0.0;
+      for (int r = p + 1; r < mm_; ++r) d += ck[ord[r]];
+      // the last column, or one with no link to the remaining ones: its level
+      // is free (it can move into the row effects) and is set to zero
+      dk[p] = d > 1e-13 * wc[k] ? d : 0.0;
+      if (dk[p] == 0.0) continue;
+      double *sp = share + static_cast<usize>(p) * m;
+      for (int r = p + 1; r < mm_; ++r) sp[r] = ck[ord[r]] / d;
+      for (int r = p + 1; r < mm_; ++r) {
+        double *cr = c + static_cast<usize>(ord[r]) * m;
+        for (int l = p + 1; l < mm_; ++l)
+          if (l != r) cr[ord[l]] += sp[r] * ck[ord[l]];
+      }
     }
   }
 
@@ -287,19 +300,25 @@ struct TwoWay {
         rm[j] += w[k] * Z[k];
       }
     for (int j = 0; j < n; ++j) rm[j] = wr[j] > 0.0 ? rm[j] / wr[j] : 0.0;
-    for (int s = 0; s < m; ++s) {
+    for (int p = 0; p < mm_; ++p) {
+      const usize s = static_cast<usize>(ord[p]);
       double t = 0.0;
-      for (int j = 0; j < n; ++j) {
-        const usize k = j + static_cast<usize>(s) * n;
-        t += w[k] * (Z[k] - rm[j]);
-      }
-      rhs[s] = t * sc[s];
+      for (int j = 0; j < n; ++j) t += w[j + s * n] * (Z[j + s * n] - rm[j]);
+      rhs[p] = t;
     }
-    const double one = 1.0, zero = 0.0;
-    const int inc = 1;
-    F77_CALL(dsymv)("U", &m, &one, pinv, &m, rhs, &inc, &zero, tmp,
-                    &inc FCONE);
-    for (int s = 0; s < m; ++s) b[s] = tmp[s] * sc[s];
+    for (int p = 0; p < mm_; ++p) {
+      if (dk[p] == 0.0) continue;
+      const double *sp = share + static_cast<usize>(p) * m;
+      for (int r = p + 1; r < mm_; ++r) rhs[r] += sp[r] * rhs[p];
+    }
+    std::fill(b, b + m, 0.0);
+    for (int p = mm_ - 1; p >= 0; --p) {
+      if (dk[p] == 0.0) continue;
+      const double *sp = share + static_cast<usize>(p) * m;
+      double t = rhs[p] / dk[p];
+      for (int r = p + 1; r < mm_; ++r) t += sp[r] * b[ord[r]];
+      b[ord[p]] = t;
+    }
     std::fill(a, a + n, 0.0);
     for (int s = 0; s < m; ++s)
       for (int j = 0; j < n; ++j)
@@ -502,7 +521,7 @@ SEXP cf_solve(SEXP Y_, SEXP w_, SEXP lambda_, SEXP X_, SEXP K_, SEXP L0_,
   Svt svt;
   svt.init(n, m, Rf_asLogical(full_) == TRUE);
   TwoWay fe;
-  fe.init(n, m, w, svt.eig);
+  fe.init(n, m, w);
   fe.covariates(X, K);
 
   double *phi = dalloc(K), *fit = dalloc(nm), *Z = dalloc(nm);
