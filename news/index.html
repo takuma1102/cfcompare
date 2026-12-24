@@ -7,7 +7,7 @@
 
     <a class="navbar-brand me-2" href="../index.html">cfcompare</a>
 
-    <small class="nav-text text-muted me-auto" data-bs-toggle="tooltip" data-bs-placement="bottom" title="">0.2.2</small>
+    <small class="nav-text text-muted me-auto" data-bs-toggle="tooltip" data-bs-placement="bottom" title="">0.2.2.9000</small>
 
 
     <button class="navbar-toggler" type="button" data-bs-toggle="collapse" data-bs-target="#navbar" aria-controls="navbar" aria-expanded="false" aria-label="Toggle navigation">
@@ -38,6 +38,11 @@
       <small>Source: <a href="https://github.com/takuma1102/cfcompare/blob/main/NEWS.md" class="external-link"><code>NEWS.md</code></a></small>
     </div>
 
+    <div class="section level2">
+<h2 class="pkg-version" data-toc-text="0.2.2.9000" id="cfcompare-0229000">cfcompare 0.2.2.9000<a class="anchor" aria-label="anchor" href="#cfcompare-0229000"></a></h2>
+<ul><li>
+<strong>Fixed wrong estimates of the 0.2.2 solver under very fast time decay combined with a long treated period.</strong> When the weights of a treated unit’s untreated periods fell below about 1e-24 of the largest weight, rounding errors in the fixed effects grew, from small errors to meaningless ATTs. This takes a large <code>lambda_time</code> (about 2 to 4 with 30 or so treated periods), as in the default grid of <code>convention = "stata"</code>; <code>anchor = "per_cell"</code> is affected most. The fixed effects are now computed without subtracting weights, which keeps full accuracy whatever the range of the weights.</li>
+</ul></div>
     <div class="section level2">
 <h2 class="pkg-version" data-toc-text="0.2.2" id="cfcompare-022">cfcompare 0.2.2<a class="anchor" aria-label="anchor" href="#cfcompare-022"></a></h2>
 <div class="section level3">

@@ -25,13 +25,14 @@ Working-paper version: arXiv:2508.21536.
     }
 
 Iwasaki T (2026). *cfcompare: Compare DID, SDID, Matrix Completion and
-the Triply Robust Panel Estimator*. Unofficial R package version 0.2.2;
-not affiliated with the TROP authors, <https://takuma1102.github.io/>.
+the Triply Robust Panel Estimator*. Unofficial R package version
+0.2.2.9000; not affiliated with the TROP authors,
+<https://takuma1102.github.io/>.
 
     @Manual{,
       title = {cfcompare: Compare DID, SDID, Matrix Completion and the Triply Robust Panel Estimator},
       author = {Takuma Iwasaki},
       year = {2026},
-      note = {Unofficial R package version 0.2.2; not affiliated with the TROP authors},
+      note = {Unofficial R package version 0.2.2.9000; not affiliated with the TROP authors},
       url = {https://takuma1102.github.io/},
     }
