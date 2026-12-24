@@ -329,3 +329,19 @@ TROP estimator, please cite the original paper:
 
 Also cite the underlying packages for any wrapped estimators you use
 (`synthdid`, `gsynth`, `augsynth`, and `did`).
+
+## References
+
+Other TROP software that `cfcompare` refers to:
+
+- Athey, S., Imbens, G., Qu, Z., & Viviano, D. (2026). *trop: Triply
+  Robust Panel (TROP) estimator.* Python package.
+  [zhaonanq/TROP-Estimator](https://github.com/zhaonanq/TROP-Estimator).
+- Clarke, D., & Waddy, J. (2026). *trop: Triply Robust Panel
+  Estimators.* Stata command.
+  [justinwaddy/TROP](https://github.com/justinwaddy/TROP).
+- Farach, A. (2026). *fasttrop: Fast Triply Robust Panel Estimators.* R
+  package with a C core.
+  [farach/fasttrop](https://github.com/farach/fasttrop). Its benchmarks
+  encouraged the move to a compiled solver in `cfcompare` 0.2.2; the C++
+  code in `cfcompare` was written independently.
