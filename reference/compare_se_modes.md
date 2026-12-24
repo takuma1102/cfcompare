@@ -100,8 +100,8 @@ compare_se_modes(df, "y", "w", "id", "t",
                                         tol = 1e-3, n_boot = 20L,
                                         seed = 1L))
 #>        method estimate std.error conf.low conf.high n_treated_cells
-#>  Bootstrap SE   2.5253    0.2278   2.0600    2.8166              12
-#>  Jackknife SE   2.5253    0.2901   1.9567    3.0940              12
+#>  Bootstrap SE   2.5323    0.2274   2.0671    2.8221              12
+#>  Jackknife SE   2.5323    0.2896   1.9646    3.1000              12
 #>  n_treated_units outcome    engine rank note
 #>                3       y cfcompare    1 <NA>
 #>                3       y cfcompare    1 <NA>

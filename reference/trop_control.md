@@ -14,6 +14,7 @@ trop_control(
   max_cells = 60L,
   time_center = c("midpoint", "python"),
   pooled_treat_distance = NULL,
+  no_overlap = c("farthest", "zero"),
   conf_level = 0.95,
   n_boot = 200L,
   boot_resample = c("stratified", "controls"),
@@ -32,8 +33,8 @@ trop_control(
 
 - max_iter:
 
-  Maximum solver iterations. Higher by default because small `lambda_nn`
-  converges slowly under the soft-impute iteration.
+  Maximum solver iterations. A safeguard: the solver normally stops at
+  `tol` long before.
 
 - tol:
 
@@ -90,6 +91,16 @@ trop_control(
   placebo-CV criterion and the pooled counterfactual behind the plots /
   event study, and is ignored by the per-cell anchor.
 
+- no_overlap:
+
+  Unit weight of a unit that shares no usable period with the target
+  (both untreated and observed), for which the paper's distance is 0/0.
+  `"farthest"` (default) gives it the largest distance found among the
+  other units, hence the smallest positive weight; `"zero"` gives it
+  weight zero when `lambda_unit > 0`, as the official Stata command
+  does. This only arises in designs where units switch out of treatment,
+  or with missing outcomes.
+
 - conf_level:
 
   Confidence level for intervals.
@@ -115,13 +126,12 @@ trop_control(
 
 - svd:
 
-  Singular-value decomposition used by the soft-impute solver:
-  `"truncated"` (default) computes only the leading singular triplets
-  with `RSpectra` when it is installed and the matrix is large enough to
-  benefit, falling back to the full SVD otherwise; `"full"` always uses
-  the exact base R [`svd()`](https://rdrr.io/r/base/svd.html). The two
-  agree to numerical tolerance; `"truncated"` is faster on large panels,
-  `"full"` is used for exact numerical-agreement checks.
+  Singular-value decomposition used by the solver: `"truncated"`
+  (default) computes only the singular triplets above the threshold,
+  from the cross-product of the smaller dimension; `"full"` uses the
+  complete SVD of the matrix itself. The two agree to numerical
+  tolerance; `"full"` is slower and is there for exact
+  numerical-agreement checks.
 
 - cv_method:
 
@@ -151,8 +161,8 @@ trop_control(
   case, is never affected). Rationale: the nuclear-norm proximal step
   soft-thresholds singular values by `lambda_nn / (2 max w)`, so at
   `lambda_nn = 0` the step degenerates to the identity, the completion
-  of the treated cells is no longer pinned down by the program, and
-  soft-impute converges slowly; a strictly positive floor keeps the
+  of the treated cells is no longer pinned down by the program, and the
+  solver converges slowly; a strictly positive floor keeps the
   weak-regularisation limit well posed. The default `"auto"` resolves to
   `nn_floor_scale * s1`, where `s1` is the operator norm (largest
   singular value) of the two-way-demeaned control outcome – the same
@@ -160,11 +170,14 @@ trop_control(
   floor is therefore *relative to the outcome scale*: it is resolved on
   the fitting scale, so it adapts automatically when
   `standardize = TRUE` (both modes get the same floor in relative
-  terms). Supply a single non-negative number to use that exact value
-  instead (interpreted on the fitting scale, like `lambda`), or `0` to
-  disable the adjustment entirely, in which case penalties are applied
-  exactly as given – use `nn_floor = 0` for like-for-like numerical
-  comparisons against other implementations at identical penalty values.
+  terms). `"auto"` applies when the penalties are chosen by
+  cross-validation; when you supply them (`trop(lambda = )`,
+  [`trop_matrix()`](https://takuma1102.github.io/cfcompare/reference/trop_matrix.md))
+  the default is no floor, unless `nn_floor` or `nn_floor_scale` is set
+  here or `lambda_nn` is 0. Supply a single non-negative number to use
+  that exact value instead (interpreted on the fitting scale, like
+  `lambda`), or `0` to disable the adjustment entirely, in which case
+  penalties chosen by cross-validation are applied without it as well.
   The resolved value is stored in the fit as `$lambda$nn_floor` and
   printed when positive.
 

@@ -77,5 +77,5 @@ str(pm)
 #>  $ treated_periods: int 4
 # Feed straight into the matrix-in entry point (treated rows/periods inferred).
 trop_matrix(pm$Y, pm$W, lambda_unit = 0.1, lambda_time = 0.1, lambda_nn = Inf)
-#> [1] 1.419739
+#> [1] 1.419746
 ```

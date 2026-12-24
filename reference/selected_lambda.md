@@ -3,7 +3,7 @@
 Returns the cross-validation-selected penalties of a
 [`trop_sensitivity()`](https://takuma1102.github.io/cfcompare/reference/trop_sensitivity.md)
 grid — the grid cell minimising the CV loss — as a
-`list(time=, unit=, nn=)`, the same shape
+`list(time=, unit=, nn=, nn_floor=)`, the shape
 [`trop()`](https://takuma1102.github.io/cfcompare/reference/trop.md)
 accepts for its `lambda` argument. So the data-driven choice on a grid
 can be fed straight back into a fit, e.g.
@@ -25,9 +25,12 @@ selected_lambda(grid)
 
 ## Value
 
-A named list with the selected `time`, `unit` and `nn` penalties. The
-full selected row (including the ATT and CV loss there) remains
-available in `attr(grid, "selected")`.
+A named list with the selected `time`, `unit` and `nn` penalties, and
+the nuclear-norm floor `nn_floor` the grid was computed with (see
+[`trop_control()`](https://takuma1102.github.io/cfcompare/reference/trop_control.md)),
+so that the refit reproduces the grid's estimate. The full selected row
+(including the ATT and CV loss there) remains available in
+`attr(grid, "selected")`.
 
 ## See also
 
@@ -53,6 +56,9 @@ selected_lambda(g)
 #> 
 #> $nn
 #> [1] 4.658485
+#> 
+#> $nn_floor
+#> [1] 0.004658485
 #> 
 # }
 ```

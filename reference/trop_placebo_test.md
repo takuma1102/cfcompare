@@ -97,8 +97,8 @@ pt  <- trop_placebo_test(fit, B = 30)
 pt
 #> TROP placebo test
 #>   observed ATT : 3.464
-#>   placebo null : mean -0.07527, sd 0.3276  (30 draws, 3 pseudo-treated units)
-#>   null 95% range: [-0.6849, 0.5333]
+#>   placebo null : mean -0.07496, sd 0.3275  (30 draws, 3 pseudo-treated units)
+#>   null 95% range: [-0.6845, 0.5332]
 #>   two.sided p-value : 0.0000
 # }
 ```

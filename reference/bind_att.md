@@ -62,8 +62,8 @@ f_per_cell <- trop(df, "y", "w", "id", "t", anchor = "per_cell",
                    lambda = lam, se = "none")
 bind_att(pooled = f_pooled, per_cell = f_per_cell)
 #>    method estimate std.error conf.low conf.high n_treated_cells n_treated_units
-#>    pooled   1.6018        NA       NA        NA              12               3
-#>  per_cell   1.5904        NA       NA        NA              12               3
+#>    pooled   1.6019        NA       NA        NA              12               3
+#>  per_cell   1.5909        NA       NA        NA              12               3
 #>  outcome    engine rank note
 #>        y cfcompare    3 <NA>
 #>        y cfcompare    2 <NA>

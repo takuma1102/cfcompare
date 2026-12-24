@@ -48,17 +48,10 @@ trop_matrix(
 
 - lambda_nn:
 
-  Nuclear-norm penalty; use `Inf` to drop the low-rank term. As in
-  [`trop()`](https://takuma1102.github.io/cfcompare/reference/trop.md),
-  the solver adds the small scale-relative stabilising floor `nn_floor`
-  (see
-  [`trop_control()`](https://takuma1102.github.io/cfcompare/reference/trop_control.md))
-  to a finite `lambda_nn`; `Inf` is never affected, so the weighted-TWFE
-  special case used for the exact numerical-agreement checks is
-  unchanged. For like-for-like comparisons against other implementations
-  at identical finite penalty values, pass
-  `control = trop_control(nn_floor = 0)` so `lambda_nn` is applied
-  exactly as supplied.
+  Nuclear-norm penalty; use `Inf` to drop the low-rank term. Applied
+  exactly as supplied, as with `trop(lambda = )`, unless a stabilising
+  floor is set through `nn_floor` in
+  [`trop_control()`](https://takuma1102.github.io/cfcompare/reference/trop_control.md).
 
 - treated_periods:
 
@@ -84,11 +77,11 @@ cells of `Y - alpha - beta - L`, exactly as in the paper's eq. (2). With
 `lambda_nn = Inf` the low-rank term is dropped and the fit is weighted
 two-way fixed effects, matching the reference to numerical tolerance.
 With a finite `lambda_nn` the nuclear-norm term is solved by this
-package's proximal-gradient / soft-impute routine, which targets the
-same convex program as eq. (2) (loss
-`sum_js w (Y - alpha - beta - L)^2`, with no 1/2 factor); `lambda_nn` is
-therefore on the same scale as the official Python and Stata packages,
-and finite-penalty results agree with them to solver tolerance.
+package's accelerated proximal-gradient solver, which targets the same
+convex program as eq. (2) (loss `sum_js w (Y - alpha - beta - L)^2`,
+with no 1/2 factor); `lambda_nn` is therefore on the same scale as the
+official Python and Stata packages, and finite-penalty results agree
+with them to solver tolerance.
 
 `trop_matrix()` always uses the pooled weighting scheme anchored to the
 centre of the treated block: it takes no `anchor` argument and has no
@@ -123,11 +116,11 @@ for (k in seq_len(nrow(df))) { Y[df$id[k], df$t[k]] <- df$y[k]
   W[df$id[k], df$t[k]] <- df$w[k] }
 tu <- which(rowSums(W) > 0)
 trop_matrix(Y, W, tu, 0.1, 0.1, Inf, treated_periods = 4)
-#> [1] 1.419739
+#> [1] 1.419746
 
 # treated_units and treated_periods are inferred from W when omitted, so the
 # matrices produced by panel_matrices() can be fed in directly.
 pm <- panel_matrices(df, "y", "w", "id", "t")
 trop_matrix(pm$Y, pm$W, lambda_unit = 0.1, lambda_time = 0.1, lambda_nn = Inf)
-#> [1] 1.419739
+#> [1] 1.419746
 ```

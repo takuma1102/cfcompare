@@ -108,9 +108,9 @@ cmp <- panel_compare(df, "y", "w", "id", "t",
                                             tol = 1e-3, seed = 1L))
 cmp$att
 #>  method estimate std.error conf.low conf.high n_treated_cells n_treated_units
-#>     DID   1.2562        NA       NA        NA              12               3
-#>      MC   1.3339        NA       NA        NA              12               3
-#>    TROP   1.1285        NA       NA        NA              12               3
+#>     DID   1.2603        NA       NA        NA              12               3
+#>      MC   1.3395        NA       NA        NA              12               3
+#>    TROP   1.0435        NA       NA        NA              12               3
 #>  outcome    engine rank note
 #>        y cfcompare    0 <NA>
 #>        y cfcompare    8 <NA>

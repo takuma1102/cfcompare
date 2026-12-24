@@ -164,7 +164,7 @@ ab                                   # clean console table
 #>  Specification             lambda_time lambda_unit lambda_nn ATT   rank(L)
 #>  TROP (full)               0.100       0.500       2.000     1.766 3      
 #>  No regression adjustment  0.100       0.500       Inf       1.702 0      
-#>  No unit weights           0.100       0.000       2.000     1.833 4      
+#>  No unit weights           0.100       0.000       2.000     1.834 5      
 #>  No time weights           0.000       0.500       2.000     1.808 4      
 #>  Matrix completion         0.000       0.000       2.000     1.867 5      
 #>  Difference-in-differences 0.000       0.000       Inf       1.815 0      
@@ -180,7 +180,7 @@ cat(format(ab, "latex"), sep = "\n") # paste-ready LaTeX (booktabs)
 #> \midrule
 #> TROP (full) & 0.100 & 0.500 & 2.000 & 1.766 & 3 \\
 #> No regression adjustment & 0.100 & 0.500 & $\infty$ & 1.702 & 0 \\
-#> No unit weights & 0.100 & 0.000 & 2.000 & 1.833 & 4 \\
+#> No unit weights & 0.100 & 0.000 & 2.000 & 1.834 & 5 \\
 #> No time weights & 0.000 & 0.500 & 2.000 & 1.808 & 4 \\
 #> Matrix completion & 0.000 & 0.000 & 2.000 & 1.867 & 5 \\
 #> Difference-in-differences & 0.000 & 0.000 & $\infty$ & 1.815 & 0 \\

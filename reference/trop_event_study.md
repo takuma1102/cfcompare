@@ -93,18 +93,18 @@ es  <- trop_event_study(fit, se = "bootstrap", pre_periods = TRUE,
                         control = trop_control(n_boot = 20L, seed = 1))
 es
 #> TROP event study (per-period ATT)
-#>   overall ATT = 3.2006
+#>   overall ATT = 3.2005
 #>   event times: 4 post-treatment, 5 pre-treatment (placebo)
 #>   SE: bootstrap (20 reps); 95% pointwise CI
 #>  event_time estimate std.error conf.low conf.high n_cells period
-#>          -5 -0.38700    0.2014 -0.63272   0.05746       4    pre
-#>          -4  0.23676    0.1404 -0.06144   0.39595       4    pre
-#>          -3  0.10638    0.1967 -0.20472   0.44004       4    pre
-#>          -2  0.04075    0.1970 -0.27970   0.37886       4    pre
-#>          -1 -0.03997    0.2463 -0.46544   0.33532       4    pre
-#>           0  3.19224    0.3285  2.73900   3.85245       4   post
-#>           1  3.24039    0.4329  2.50574   3.99350       4   post
-#>           2  3.74927    0.5909  2.94867   4.79362       4   post
-#>           3  2.94782    0.6199  2.00870   3.98453       4   post
+#>          -5 -0.38690    0.2010 -0.63211   0.05723       4    pre
+#>          -4  0.23678    0.1401 -0.06111   0.39525       4    pre
+#>          -3  0.10638    0.1962 -0.20399   0.43928       4    pre
+#>          -2  0.04083    0.1965 -0.27882   0.37827       4    pre
+#>          -1 -0.04011    0.2455 -0.46439   0.33396       4    pre
+#>           0  3.19213    0.3285  2.73873   3.85256       4   post
+#>           1  3.24014    0.4328  2.50608   3.99312       4   post
+#>           2  3.74945    0.5909  2.94930   4.79483       4   post
+#>           3  2.94811    0.6196  2.00938   3.98427       4   post
 # }
 ```

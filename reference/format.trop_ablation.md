@@ -64,7 +64,7 @@ writeLines(format(ab, "markdown"))
 #> | :-- | --: | --: | --: | --: | --: |
 #> | TROP (full) | 0.100 | 0.500 | 2.000 | 1.766 | 3 |
 #> | No regression adjustment | 0.100 | 0.500 | Inf | 1.702 | 0 |
-#> | No unit weights | 0.100 | 0.000 | 2.000 | 1.833 | 4 |
+#> | No unit weights | 0.100 | 0.000 | 2.000 | 1.834 | 5 |
 #> | No time weights | 0.000 | 0.500 | 2.000 | 1.808 | 4 |
 #> | Matrix completion | 0.000 | 0.000 | 2.000 | 1.867 | 5 |
 #> | Difference-in-differences | 0.000 | 0.000 | Inf | 1.815 | 0 |

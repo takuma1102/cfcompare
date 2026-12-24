@@ -133,8 +133,8 @@ r <- panel_rmse(df, "y", "w", "id", "t",
 r
 #> Out-of-sample RMSE by method (horizon = 2, n_pseudo = 3)
 #>  method   rmse rmse_se n_runs    engine note
-#>    TROP 0.2915  0.1051      2 cfcompare <NA>
-#>     DID 0.3652  0.0573      2 cfcompare <NA>
+#>    TROP 0.3106  0.0922      2 cfcompare <NA>
+#>     DID 0.3677  0.0577      2 cfcompare <NA>
 autoplot(r)
 
 # }

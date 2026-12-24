@@ -1,6 +1,72 @@
 # Changelog
 
+## cfcompare 0.2.2
+
+### Results that change
+
+- **TROP estimates with a large `lambda_time` were inaccurate and are
+  now correct.** Under strong time decay the previous solver stopped at
+  its iteration limit before reaching the solution, without saying so.
+  Compared with the official Python package on simulated panels, ATTs
+  were off by up to about 0.01 at `lambda_time = 1` (the top of the
+  default grid) and up to 0.8 at `lambda_time = 2`; on the 48-period
+  example in the Stata command’s README (`lambda_time = 1`) 0.2.1 gives
+  -0.036 where Stata reports 0.009. The new solver agrees with both.
+  Penalties chosen by cross-validation can change for the same reason.
+  With `lambda_time` up to 0.5, estimates moved by about 1e-4 or less in
+  the panels checked. If you have results with a larger selected
+  `lambda_time`, please re-run them.
+
+- **Penalties you supply are applied exactly as given.**
+  `trop(lambda = )` and
+  [`trop_matrix()`](https://takuma1102.github.io/cfcompare/reference/trop_matrix.md)
+  no longer add the stabilising floor (0.1% of the data’s operator norm)
+  to a finite `lambda_nn`, so the same numbers now mean the same thing
+  as in the paper, Python and Stata. To get the previous behaviour, use
+  `trop_control(nn_floor = "auto")`. Nothing changes when penalties are
+  chosen by cross-validation, for `lambda_nn = Inf`, or for
+  `lambda_nn = 0`, where the counterfactual is not determined without a
+  floor. `fit$lambda` and
+  [`selected_lambda()`](https://takuma1102.github.io/cfcompare/reference/selected_lambda.md)
+  carry the floor they were obtained with, so passing them back as a
+  whole reproduces the fit.
+
+### Compiled solver
+
+- The solver behind TROP, DID and MC is now written in C++
+  (`src/solver.cpp`). It profiles the fixed effects and covariate
+  coefficients out by weighted least squares and runs an accelerated
+  proximal gradient method with adaptive restart on the low-rank part;
+  `lambda_nn = Inf` is solved exactly. It uses the BLAS / LAPACK that R
+  uses and adds no package dependency. A default cross-validated fit on
+  a 20 x 15 panel went from about 4.5 minutes to a few seconds.
+- Installing from source now needs a C++ compiler (Rtools on Windows,
+  the Xcode command line tools on macOS). Binaries from CRAN and
+  R-universe do not.
+- `RSpectra` is no longer suggested. `trop_control(svd = "truncated")`
+  (default) thresholds through the cross-product of the smaller
+  dimension and `"full"` through the complete SVD.
+- Cross-validation does not score the same penalty triplet twice.
+- `max_iter` is now a safeguard that is rarely reached.
+
+### Conventions of the paper, Python and Stata
+
+- New `trop(convention = )`: `"paper"`, `"python"` or `"stata"` sets
+  anchoring, standardization, time centre, nuclear-norm floor,
+  cross-validation and bootstrap scheme to that implementation’s choices
+  in one argument; `"cfcompare"` (default) changes nothing. Settings you
+  give yourself are kept and listed in `$convention_overrides` and by
+  [`print()`](https://rdrr.io/r/base/print.html). See the Conventions
+  section of
+  [`?trop`](https://takuma1102.github.io/cfcompare/reference/trop.md).
+- New `trop_control(no_overlap = c("farthest", "zero"))`: the weight of
+  a unit that shares no usable period with the target. `"zero"` is the
+  Stata command’s rule and is what `convention = "stata"` uses; the
+  default is unchanged.
+
 ## cfcompare 0.2.1
+
+CRAN release: 2026-11-07
 
 - Package website built with pkgdown:
   <https://takuma1102.github.io/cfcompare/>.

@@ -39,8 +39,10 @@ Use `cfcompare` when you want to:
 pak::pak("takuma1102/cfcompare")
 ```
 
-You can also install from R-universe. This package will be submitted to
-CRAN as well down the line.
+Installing from GitHub compiles the solver, which needs a C++ compiler
+(Rtools on Windows, the Xcode command line tools on macOS). You can also
+install from R-universe. This package will be submitted to CRAN as well
+down the line.
 
 ``` r
 
@@ -88,12 +90,12 @@ autoplot(cmp)              # forest plot of ATT estimates and intervals (see bel
 
 | Method | Engine | [`panel_compare()`](https://takuma1102.github.io/cfcompare/reference/panel_compare.md) default? | Notes |
 |----|----|----|----|
-| `TROP` | native R | yes | low-rank + two-way FE outcome model with unit/time weights |
-| `DID` | native R | yes | two-way fixed effects |
+| `TROP` | native | yes | low-rank + two-way FE outcome model with unit/time weights |
+| `DID` | native | yes | two-way fixed effects |
 | `SC` | `synthdid` | yes | skipped if `synthdid` is unavailable or the design is unsupported |
-| `MC` | native R | yes | nuclear-norm matrix completion |
+| `MC` | native | yes | nuclear-norm matrix completion |
 | `SDID` | `synthdid` | yes | skipped if `synthdid` is unavailable or the design is unsupported |
-| `DIFP` | native R | yes | Doudchenko-Imbens-Ferman-Pinto estimator: demeaned SC with intercept |
+| `DIFP` | native | yes | Doudchenko-Imbens-Ferman-Pinto estimator: demeaned SC with intercept |
 | `gsynth` | `gsynth` | no | optional interactive-fixed-effects / MC-style engine |
 | `augsynth` | `augsynth` | no | optional augmented synthetic control engine |
 | `CS` | `did` | no | Callaway–Sant’Anna; requires an absorbing staggered treatment |
@@ -263,11 +265,24 @@ the R workflow; use the TROP paper for formal inference conditions.
 
 ## How cfcompare compares with the paper and the official Python / Stata software
 
-The TROP engine in this package is written in base R. For correctness
-checks, it has been compared with the official Python `trop` package on
-exactly comparable weighted-TWFE sample datasets, using
-`trop_control(svd = "full")`, and the results agree to numerical
-tolerance.
+One argument switches between the choices of the paper, the official
+Python package and the official Stata command:
+
+``` r
+
+cv   <- c("cfcompare", "paper", "python", "stata")
+fits <- lapply(setNames(cv, cv), function(k)
+  trop(df, "y", "w", "id", "t", se = "none", convention = k))
+do.call(bind_att, fits)   # one ATT table, one row per convention
+```
+
+Settings you give yourself still win; see the Conventions section of
+[`?trop`](https://takuma1102.github.io/cfcompare/reference/trop.md).
+
+The TROP engine in this package is an independent solver in C++. With
+the same penalties it reproduces the official Python `trop` package to
+about 1e-5 or better on the reference panels in the test suite, and the
+results printed in the Stata command’s README to about 2e-4 or better.
 
 How the TROP paper, the official Python package, the official Stata
 command and `cfcompare` handle the main implementation choices – weight
